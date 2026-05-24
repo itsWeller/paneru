@@ -5,7 +5,7 @@ use bevy::ecs::query::With;
 use bevy::ecs::schedule::IntoScheduleConfigs as _;
 use bevy::ecs::system::{Commands, Local, Query, Res, Single};
 use std::time::{Duration, Instant};
-use tracing::{debug, trace, warn};
+use tracing::{debug, trace};
 
 use super::{MouseHeldMarker, Timeout};
 use crate::config::Config;
@@ -133,6 +133,11 @@ fn mouse_moved_trigger(
             continue;
         };
 
+        if windows.auto_floating(entity) {
+            trace!("suppressing focus-follows-mouse for auto-floating window {window_id}");
+            continue;
+        }
+
         let child_window = window_manager
             .get_associated_windows(window_id)
             .into_iter()
@@ -141,7 +146,7 @@ fn mouse_moved_trigger(
                     window
                         .child_role()
                         .inspect_err(|err| {
-                            warn!("getting role {window_id}: {err}");
+                            trace!("getting role {child_wid} associated with {window_id}: {err}");
                         })
                         .is_ok_and(|child| child)
                         .then_some(window)

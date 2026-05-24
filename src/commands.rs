@@ -16,9 +16,9 @@ use crate::ecs::focus::FocusHistory;
 use crate::ecs::layout::{Column, LayoutStrip, StackItem};
 use crate::ecs::params::{ActiveDisplay, ActiveDisplayMut, Windows};
 use crate::ecs::{
-    ActiveDisplayMarker, ActiveWorkspaceMarker, Bounds, FocusedMarker, FullWidthMarker,
-    NativeFullscreenMarker, SelectedVirtualMarker, SendMessageTrigger, Unmanaged, focus_entity,
-    reposition_entity, reshuffle_around, resize_entity,
+    ActiveDisplayMarker, ActiveWorkspaceMarker, AutoFloating, Bounds, FocusedMarker,
+    FullWidthMarker, NativeFullscreenMarker, SelectedVirtualMarker, SendMessageTrigger, Unmanaged,
+    focus_entity, reposition_entity, reshuffle_around, resize_entity,
 };
 use crate::events::Event;
 use crate::manager::{Application, Display, Origin, Size, Window, WindowManager};
@@ -896,9 +896,13 @@ fn manage_window(mut messages: MessageReader<Event>, windows: Windows, mut comma
     );
     if let Ok(mut entity_commands) = commands.get_entity(entity) {
         if unmanaged.is_some() {
-            entity_commands.try_remove::<Unmanaged>();
+            entity_commands
+                .try_remove::<Unmanaged>()
+                .try_remove::<AutoFloating>();
         } else {
-            entity_commands.try_insert(Unmanaged::Floating);
+            entity_commands
+                .try_insert(Unmanaged::Floating)
+                .try_remove::<AutoFloating>();
         }
     }
 }

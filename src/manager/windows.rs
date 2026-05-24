@@ -1,5 +1,5 @@
 use accessibility_sys::{
-    AXUIElementCreateApplication, AXUIElementRef, AXValueCreate, AXValueGetValue,
+    AXUIElementCreateApplication, AXUIElementRef, AXValueCreate, AXValueGetValue, kAXErrorSuccess,
     kAXFloatingWindowSubrole, kAXPositionAttribute, kAXRaiseAction, kAXSizeAttribute,
     kAXStandardWindowSubrole, kAXUnknownSubrole, kAXValueTypeCGPoint, kAXValueTypeCGSize,
     kAXWindowRole,
@@ -22,13 +22,16 @@ use tracing::{Level, debug, instrument, trace, warn};
 
 use super::skylight::{
     _AXUIElementGetWindow, _SLPSSetFrontProcessWithOptions, AXUIElementCopyAttributeValue,
-    AXUIElementPerformAction, AXUIElementSetAttributeValue, SLPSPostEventRecordTo,
-    SLSWindowIteratorAdvance,
+    AXUIElementIsAttributeSettable, AXUIElementPerformAction, AXUIElementSetAttributeValue,
+    SLPSPostEventRecordTo, SLSWindowIteratorAdvance, SLSWindowIteratorGetLevel,
 };
 use crate::errors::{Error, Result};
 use crate::manager::{Origin, Size, irect_from};
 use crate::platform::{Pid, ProcessSerialNumber, WinID, macos_major_version};
 use crate::util::{AXUIAttributes, AXUIWrapper, MacResult};
+
+const AX_DIALOG_SUBROLE: &str = "AXDialog";
+const CG_NORMAL_WINDOW_LEVEL_KEY: i32 = 4;
 
 /// Per-PID ref-count for the `AXEnhancedUserInterface` workaround. Tracks how many
 /// concurrent window operations are in-flight for each app so the attribute is only
@@ -51,6 +54,8 @@ pub trait WindowApi: Send + Sync {
     fn child_role(&self) -> Result<bool>;
     fn role(&self) -> Result<String>;
     fn subrole(&self) -> Result<String>;
+    fn can_move(&self) -> bool;
+    fn is_normal_window_level(&self) -> bool;
     fn is_minimized(&self) -> bool;
     fn is_full_screen(&self) -> bool;
     fn reposition(&mut self, origin: Origin);
@@ -72,6 +77,17 @@ pub trait WindowApi: Send + Sync {
     fn horizontal_padding(&self) -> i32;
     fn vertical_padding(&self) -> i32;
     fn border_radius(&self) -> Option<f64>;
+
+    fn is_standard_window(&self) -> bool {
+        self.role().is_ok_and(|role| role == kAXWindowRole)
+            && self
+                .subrole()
+                .is_ok_and(|subrole| subrole == kAXStandardWindowSubrole)
+    }
+
+    fn should_auto_tile(&self) -> bool {
+        self.is_standard_window() && self.is_normal_window_level() && self.can_move()
+    }
 }
 
 #[derive(Component, Deref, DerefMut)]
@@ -196,9 +212,15 @@ impl WindowOS {
         let role = self.role().ok();
         let subrole = self.subrole().ok();
 
-        subrole.as_deref() == Some(kAXStandardWindowSubrole)
-            || (role.as_deref() == Some(kAXWindowRole)
-                && subrole.as_deref() == Some(kAXFloatingWindowSubrole))
+        role.as_deref() == Some(kAXWindowRole)
+            && subrole.as_deref().is_some_and(|subrole| {
+                [
+                    kAXStandardWindowSubrole,
+                    kAXFloatingWindowSubrole,
+                    AX_DIALOG_SUBROLE,
+                ]
+                .contains(&subrole)
+            })
     }
 
     fn app_reference(&self) -> Option<CFRetained<AXUIWrapper>> {
@@ -368,6 +390,28 @@ impl WindowApi for WindowOS {
     /// `Ok(String)` with the window subrole if successful, otherwise `Err(Error)`.
     fn subrole(&self) -> Result<String> {
         self.ax_element.subrole()
+    }
+
+    fn can_move(&self) -> bool {
+        let mut settable = 0u8;
+        let attr = CFString::from_static_str(kAXPositionAttribute);
+        let result = unsafe {
+            AXUIElementIsAttributeSettable(self.ax_element.as_ptr(), &attr, &mut settable)
+        };
+        result == kAXErrorSuccess && settable != 0
+    }
+
+    fn is_normal_window_level(&self) -> bool {
+        let Some(iterator) = super::window_iterator_for_id(self.id()) else {
+            warn!("Unable to query window level for {}.", self.id());
+            return true;
+        };
+        if !unsafe { SLSWindowIteratorAdvance(&raw const *iterator) } {
+            warn!("Window level iterator for {} was empty.", self.id());
+            return true;
+        }
+        let level = unsafe { SLSWindowIteratorGetLevel(&raw const *iterator) };
+        level == unsafe { super::skylight::CGWindowLevelForKey(CG_NORMAL_WINDOW_LEVEL_KEY) }
     }
 
     #[instrument(level = Level::DEBUG, ret)]

@@ -328,6 +328,8 @@ pub(crate) struct MockWindow {
     pub(crate) identifier: String,
     pub(crate) role: String,
     pub(crate) subrole: String,
+    pub(crate) can_move: bool,
+    pub(crate) normal_window_level: bool,
 }
 
 impl WindowApi for MockWindow {
@@ -379,6 +381,14 @@ impl WindowApi for MockWindow {
     #[instrument(level = Level::TRACE, skip(self), ret)]
     fn subrole(&self) -> Result<String> {
         Ok(self.subrole.clone())
+    }
+
+    fn can_move(&self) -> bool {
+        self.can_move
+    }
+
+    fn is_normal_window_level(&self) -> bool {
+        self.normal_window_level
     }
 
     /// Repositions the mock window's frame to the given coordinates.
@@ -505,6 +515,8 @@ impl MockWindow {
             identifier: String::new(),
             role: "AXWindow".to_string(),
             subrole: "AXStandardWindow".to_string(),
+            can_move: true,
+            normal_window_level: true,
         }
     }
 }

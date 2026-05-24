@@ -15,7 +15,7 @@ use std::time::Duration;
 use tracing::{Level, debug, error, info, instrument, trace, warn};
 
 use super::{
-    ActiveDisplayMarker, BProcess, FocusedMarker, FreshMarker, MissionControlActive,
+    ActiveDisplayMarker, AutoFloating, BProcess, FocusedMarker, FreshMarker, MissionControlActive,
     PreviousManagedStrip, RetryFrontSwitch, SelectedVirtualMarker, SpawnWindowTrigger,
     StrayFocusEvent, SystemTheme, Timeout, Unmanaged,
 };
@@ -549,7 +549,7 @@ pub(super) fn window_unmanaged_trigger(
             let h = (f64::from(display_bounds.height()) * rh) as i32;
             reposition_entity(entity, Origin::new(x, y), &mut commands);
             resize_entity(entity, Size::new(w, h), &mut commands);
-        } else if !properties.floating() {
+        } else if !properties.floating(window) {
             let max_width = display_bounds.width() * UNMANAGED_MAX_SCREEN_RATIO_NUM
                 / UNMANAGED_MAX_SCREEN_RATIO_DEN;
             let max_height = display_bounds.height() * UNMANAGED_MAX_SCREEN_RATIO_NUM
@@ -646,6 +646,7 @@ pub(super) fn window_managed_trigger(
     let entity = trigger.event().entity;
 
     debug!("Entity {entity} is managed again.");
+    commands.entity(entity).try_remove::<AutoFloating>();
     let (display, dock) = *active_display;
     let display_bounds = display.actual_display_bounds(dock, &config);
     let mut insert_at = previous_strips
@@ -668,7 +669,7 @@ pub(super) fn window_managed_trigger(
             resize_entity(entity, Size::new(width, height), &mut commands);
         }
 
-        if properties.floating() {
+        if properties.floating(window) {
             commands.entity(entity).try_remove::<PreviousManagedStrip>();
             return;
         }
@@ -896,7 +897,7 @@ pub(super) fn spawn_window_trigger(
         apply_window_defaults(
             &mut window,
             &mut active_display,
-            &properties.params,
+            &properties,
             &config,
             initializing.is_some(),
         );
@@ -954,22 +955,25 @@ pub(super) fn spawn_window_trigger(
 fn apply_window_defaults(
     window: &mut Window,
     active_display: &mut ActiveDisplayMut,
-    properties: &[WindowParams],
+    properties: &WindowProperties,
     config: &Config,
     initializing: bool,
 ) {
-    let floating = properties
-        .iter()
-        .find_map(|props| props.floating)
-        .unwrap_or(false);
+    let floating = properties.floating(window);
 
     // Do not add padding to floating windows.
-    if let Some(padding) = properties.iter().find_map(|props| props.vertical_padding)
+    if let Some(padding) = properties
+        .params
+        .iter()
+        .find_map(|props| props.vertical_padding)
         && !floating
     {
         window.set_padding(WindowPadding::Vertical(padding.clamp(0, 50)));
     }
-    if let Some(padding) = properties.iter().find_map(|props| props.horizontal_padding)
+    if let Some(padding) = properties
+        .params
+        .iter()
+        .find_map(|props| props.horizontal_padding)
         && !floating
     {
         window.set_padding(WindowPadding::Horizontal(padding.clamp(0, 50)));
@@ -977,7 +981,8 @@ fn apply_window_defaults(
     if floating {
         // Skip grid_ratios during init: we don't know this window's display.
         if !initializing
-            && let Some((rx, ry, rw, rh)) = properties.iter().find_map(WindowParams::grid_ratios)
+            && let Some((rx, ry, rw, rh)) =
+                properties.params.iter().find_map(WindowParams::grid_ratios)
         {
             let bounds = active_display.bounds();
             let x = (f64::from(bounds.width()) * rx) as i32;
@@ -994,7 +999,7 @@ fn apply_window_defaults(
     // Use padded display width (matching window_resize command behavior).
     // Safe during init: this only resizes, it doesn't reposition, so a
     // window on an inactive display stays put.
-    if let Some(width) = properties.iter().find_map(|props| props.width) {
+    if let Some(width) = properties.params.iter().find_map(|props| props.width) {
         _ = window.update_frame().inspect_err(|err| error!("{err}"));
         let bounds = active_display.bounds();
         let (_, pad_right, _, pad_left) = config.edge_padding();
@@ -1050,11 +1055,18 @@ pub(super) fn apply_window_properties(
 
     let properties = WindowProperties::new(app, window, &config);
 
-    if properties.floating() {
+    if properties.floating(window) {
         // Avoid managing window if it's floating.
-        commands.entity(entity).try_insert(Unmanaged::Floating);
+        let mut entity_commands = commands.entity(entity);
+        entity_commands.try_insert(Unmanaged::Floating);
+        if properties.auto_floating(window) {
+            entity_commands.try_insert(AutoFloating);
+        } else {
+            entity_commands.try_remove::<AutoFloating>();
+        }
         return;
     }
+    commands.entity(entity).try_remove::<AutoFloating>();
 
     let strip = active_display.active_strip();
 

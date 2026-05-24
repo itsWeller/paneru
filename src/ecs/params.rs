@@ -14,9 +14,9 @@ use tracing::warn;
 use super::{ActiveDisplayMarker, FocusFollowsMouse, SkipReshuffle};
 use crate::{
     ecs::{
-        ActiveWorkspaceMarker, Bounds, DockPosition, FocusedMarker, FullWidthMarker, Initializing,
-        LayoutPosition, NativeFullscreenMarker, Position, RepositionMarker, ResizeMarker,
-        Unmanaged, WidthRatio, layout::LayoutStrip,
+        ActiveWorkspaceMarker, AutoFloating, Bounds, DockPosition, FocusedMarker, FullWidthMarker,
+        Initializing, LayoutPosition, NativeFullscreenMarker, Position, RepositionMarker,
+        ResizeMarker, Unmanaged, WidthRatio, layout::LayoutStrip,
     },
     manager::{Application, Display, Origin, Size, Window},
     platform::{ProcessSerialNumber, WinID},
@@ -198,6 +198,7 @@ pub struct Windows<'w, 's> {
         ),
     >,
     focus: Query<'w, 's, (&'static Window, Entity), With<FocusedMarker>>,
+    auto_floating: Query<'w, 's, (), With<AutoFloating>>,
     previous_size: Query<
         'w,
         's,
@@ -263,6 +264,10 @@ impl Windows<'_, '_> {
 
     pub fn focused(&self) -> Option<(&Window, Entity)> {
         self.focus.single().ok()
+    }
+
+    pub fn auto_floating(&self, entity: Entity) -> bool {
+        self.auto_floating.contains(entity)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&Window, Entity)> {
