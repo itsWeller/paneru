@@ -300,6 +300,20 @@ unsafe extern "C" {
     /// extern bool SLSWindowIteratorAdvance(CFTypeRef iterator);
     pub fn SLSWindowIteratorAdvance(iterator: *const CFType) -> bool;
 
+    /// Retrieves the compositor window level from a window iterator.
+    ///
+    /// # Arguments
+    ///
+    /// * `iterator` - A raw pointer to a `CFType` representing the window iterator.
+    ///
+    /// # Returns
+    ///
+    /// An `i32` representing the window level.
+    ///
+    /// # Original signature
+    /// extern int SLSWindowIteratorGetLevel(CFTypeRef iterator);
+    pub fn SLSWindowIteratorGetLevel(iterator: *const CFType) -> i32;
+
     /// Retrieves the parent window ID from a window iterator.
     ///
     /// # Arguments
@@ -507,6 +521,23 @@ unsafe extern "C" {
         value: &CFType,
     ) -> OSStatus;
 
+    /// Returns whether an accessibility attribute can be changed for a UI element.
+    ///
+    /// # Arguments
+    ///
+    /// * `element` - An `AXUIElementRef` pointing to the UI element.
+    /// * `attribute` - A reference to a `CFString` representing the attribute name.
+    /// * `settable` - A mutable Boolean out-param represented as `u8`.
+    ///
+    /// # Returns
+    ///
+    /// An `i32` indicating success or failure (`kAXErrorSuccess` for success).
+    pub fn AXUIElementIsAttributeSettable(
+        element: AXUIElementRef,
+        attribute: &CFString,
+        settable: &mut u8,
+    ) -> OSStatus;
+
     /// Performs an action on an accessibility UI element.
     ///
     /// # Arguments
@@ -541,4 +572,13 @@ unsafe extern "C" {
         brightness_levels: *const c_float,
         count: isize,
     ) -> CGError;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    /// Returns the level for a standard CoreGraphics window level key.
+    ///
+    /// # Original signature
+    /// `CGWindowLevel` CGWindowLevelForKey(CGWindowLevelKey key);
+    pub fn CGWindowLevelForKey(key: i32) -> i32;
 }

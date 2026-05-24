@@ -268,6 +268,10 @@ pub enum Unmanaged {
     Hidden,
 }
 
+/// Marker for windows automatically floated from macOS window semantics.
+#[derive(Component, Debug)]
+pub struct AutoFloating;
+
 #[derive(Clone, Component, Copy, Debug)]
 pub struct PreviousManagedStrip {
     pub workspace_id: WorkspaceId,
@@ -497,6 +501,7 @@ pub fn setup_bevy_app(sender: EventSender, receiver: Receiver<Event>) -> Result<
 
 struct WindowProperties {
     pub params: Vec<WindowParams>,
+    explicit_floating: Option<bool>,
 }
 
 impl WindowProperties {
@@ -504,14 +509,20 @@ impl WindowProperties {
         let bundle_id = app.bundle_id().unwrap_or_default();
         let title = window.title().unwrap_or_default();
         let params = config.find_window_properties(&title, bundle_id);
-        Self { params }
+        let explicit_floating = params.iter().find_map(|props| props.floating);
+        Self {
+            params,
+            explicit_floating,
+        }
     }
 
-    pub fn floating(&self) -> bool {
-        self.params
-            .iter()
-            .find_map(|props| props.floating)
-            .unwrap_or(false)
+    pub fn floating(&self, window: &Window) -> bool {
+        self.explicit_floating
+            .unwrap_or_else(|| self.auto_floating(window))
+    }
+
+    pub fn auto_floating(&self, window: &Window) -> bool {
+        self.explicit_floating.is_none() && !window.should_auto_tile()
     }
 
     pub fn insertion(&self) -> Option<usize> {

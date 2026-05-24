@@ -8,6 +8,7 @@ mod interaction;
 mod mocks;
 mod session_restore;
 mod state;
+mod temporary_windows;
 mod tiling;
 
 pub(crate) use harness::*;
